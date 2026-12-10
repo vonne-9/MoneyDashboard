@@ -830,6 +830,26 @@
           </div>
         </div>
 
+        <!-- Log it once, and let it come back on its own next time -->
+        <template x-if="!tx.id">
+          <div class="split-box repeat-box">
+            <label class="split-toggle">
+              <input type="checkbox" x-model="tx.repeat" />
+              <span>🔁 This repeats — add it to my recurring payments</span>
+            </label>
+            <div x-show="tx.repeat">
+              <label class="field"><span>How often?</span>
+                <select x-model="tx.cadence">
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
+              </label>
+              <p class="hint" x-text="txRepeatHint"></p>
+            </div>
+          </div>
+        </template>
+
         <p class="hint" x-show="tx.kind === 'expense' && isCredit(data.accounts.find(a => a.id === tx.accountId) || {})">
           💳 This is on a credit card — it raises what you owe and won't touch your bank until you pay the bill.
         </p>

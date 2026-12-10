@@ -35,11 +35,13 @@ function blankAccount() {
   };
 }
 function blankTx(kind = 'expense') {
-  // catAuto/catVia are draft-only (never stored): they track whether the category
-  // is still ours to guess, and how we guessed it.
+  // catAuto/catVia and repeat/cadence are draft-only (never stored): the first pair
+  // tracks whether the category is still ours to guess, the second whether this
+  // entry should also become a recurring reminder.
   return {
     id: null, kind, accountId: '', toAccountId: '', amount: '', category: 'Food', date: today(),
     note: '', split: false, myShare: '', catAuto: true, catVia: null,
+    repeat: false, cadence: 'monthly',
   };
 }
 function blankGoal() {
@@ -580,6 +582,8 @@ document.addEventListener('alpine:init', () => {
         myShare: t.myShare != null ? String(t.myShare) : '',
         catAuto: false, // you already chose this entry's category — don't re-guess it
         catVia: null,
+        repeat: false, // editing an entry never spawns a reminder
+        cadence: 'monthly',
       };
       this.txModal = true;
     },
@@ -636,7 +640,23 @@ document.addEventListener('alpine:init', () => {
       return this.stepsDone(this.tx, this.txSteps);
     },
     get txReady() {
-      return this.txDetailsOpen;
+      if (!this.txDetailsOpen) return false;
+      // The reminder shows up in Upcoming by name, so it needs one.
+      if (!this.tx.id && this.tx.repeat && !this.tx.note.trim()) return false;
+      return true;
+    },
+    // "Jan 10" — short enough to sit inside a sentence
+    dayLabel(ymd) {
+      if (!ymd) return '';
+      return new Date(ymd + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    },
+    // One line, two jobs: nudge for a name, or say when the next one is due.
+    // Deliberately one element with x-text (no x-show) so it can't latch.
+    get txRepeatHint() {
+      const name = this.tx.note.trim();
+      if (!name) return '✏️ Give it a name above — that is what the reminder will show.';
+      const next = fin.addCadence(this.tx.date || today(), this.tx.cadence);
+      return `📅 This one is logged; the next “${name}” comes due ${this.dayLabel(next)}.`;
     },
     onTxAccountPicked() {
       if (this.tx.kind === 'transfer' && this.tx.toAccountId === this.tx.accountId) this.tx.toAccountId = '';
@@ -753,8 +773,13 @@ document.addEventListener('alpine:init', () => {
 
     saveTx() {
       const amount = Number(this.tx.amount);
+      const isNew = !this.tx.id;
+      const alsoRepeat = isNew && this.tx.repeat;
       if (!(amount > 0)) return this.flash('Enter an amount greater than 0');
       if (!this.tx.accountId) return this.flash('Pick an account');
+      // Checked before anything is written, so a nameless reminder can't leave a
+      // half-done save behind.
+      if (alsoRepeat && !this.tx.note.trim()) return this.flash('Name it so the reminder has something to show 🙂');
       if (this.tx.kind === 'transfer') {
         if (!this.tx.toAccountId) return this.flash('Pick a destination account');
         if (this.tx.toAccountId === this.tx.accountId) return this.flash('Choose two different accounts');
@@ -790,9 +815,36 @@ document.addEventListener('alpine:init', () => {
         this.data.transactions.push(clean);
       }
       fin.applyTx(this.data, clean, 1); // apply new effect
+      if (alsoRepeat) this.addRecurringFromTx(clean, this.tx.cadence);
       this.persist();
       this.txModal = false;
       this.drawChart();
+    },
+    // "Log it, and remind me next time." The entry you just logged IS this
+    // period's occurrence, so the reminder starts one cadence later — otherwise
+    // Upcoming would nag you about a bill you've already paid.
+    addRecurringFromTx(tx, cadence) {
+      const name = tx.note;
+      const same = this.data.recurring.find(
+        (r) => r.name.trim().toLowerCase() === name.toLowerCase() && r.accountId === tx.accountId,
+      );
+      if (same) return this.flash(`“${same.name}” is already in Upcoming 🔁`);
+      const cat = this.data.categories.find((c) => c.name === tx.category);
+      const nextDate = fin.addCadence(tx.date, cadence);
+      this.data.recurring.push({
+        id: store.newId(),
+        name,
+        emoji: (tx.kind === 'expense' && cat?.emoji) || '🔁',
+        kind: tx.kind,
+        accountId: tx.accountId,
+        toAccountId: tx.toAccountId,
+        category: tx.category,
+        amount: tx.amount,
+        myShare: tx.myShare, // a split rent splits the same way every month
+        cadence,
+        nextDate,
+      });
+      this.flash(`Logged · “${name}” repeats ${cadence}, next ${this.dayLabel(nextDate)} 🔁`);
     },
     deleteTx(t) {
       const linked = this.data.transactions.filter((x) => x.settlesTxId === t.id);

@@ -82,6 +82,11 @@ Settings, Backup, and Restore live at the bottom of the menu.
   income and transfers; **editing** an entry opens with everything unlocked at once.
   The same one-at-a-time flow is used for **recurring items** (where the name does the category
   guessing, so "Netflix" lands in Fun), **Mark received 🤝**, **new accounts** and **new goals**.
+- **"This repeats" — log it once, keep it forever** — tick **🔁 This repeats** while logging and the
+  same entry is also added to your **recurring payments**, carrying the account, amount, category and
+  split across. Pick weekly/monthly/yearly and it tells you when the next one is due. The entry you
+  just logged counts as this period's, so the reminder starts **one cadence later** — no nagging about
+  a bill you've already paid. Log the same thing twice and it keeps the one reminder you have.
 - **Credit cards done right** — a card is a **debt** account. Charging it **raises what you owe
   and does NOT touch your bank**. Your net worth drops right away, but the bank only moves when
   you **Pay bill** (a transfer from a bank account that lowers both the bank and the card). Cards
@@ -114,7 +119,8 @@ Settings, Backup, and Restore live at the bottom of the menu.
   **funded from an account**: adding to it *reserves* part of that account's balance, so the tile shows
   how much is **reserved** vs still **free**. It never moves money or changes your net worth — it just
   earmarks what you already have.
-- **Recurring items** — mark salary, rent, subscriptions, etc. with a cadence (weekly/monthly/yearly).
+- **Recurring items** — mark salary, rent, subscriptions, etc. with a cadence (weekly/monthly/yearly),
+  either from **＋ Recurring** or by ticking **🔁 This repeats** as you log the first one.
   The **Upcoming 🔔** panel shows what's due ("due today", "in 3 days", "overdue"). One tap on **Log ✓**
   records the real transaction and rolls it to the next date — you stay in control, nothing posts silently.
 
