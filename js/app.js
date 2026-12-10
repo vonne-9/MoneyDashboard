@@ -40,7 +40,7 @@ function blankTx(kind = 'expense') {
   // entry should also become a recurring reminder.
   return {
     id: null, kind, accountId: '', toAccountId: '', amount: '', category: 'Food', date: today(),
-    note: '', split: false, myShare: '', catAuto: true, catVia: null,
+    note: '', split: false, myShare: '', who: '', catAuto: true, catVia: null,
     repeat: false, cadence: 'monthly',
   };
 }
@@ -51,7 +51,7 @@ function blankRecurring() {
   return {
     id: null, name: '', emoji: '🔁', kind: 'expense', accountId: '', toAccountId: '',
     category: 'Bills', amount: '', cadence: 'monthly', nextDate: today(),
-    split: false, myShare: '', catAuto: true, catVia: null,
+    split: false, myShare: '', who: '', catAuto: true, catVia: null,
   };
 }
 // Steps whose value must be a POSITIVE number to count as answered; every other
@@ -113,6 +113,10 @@ document.addEventListener('alpine:init', () => {
     monthSort: 'date-desc', // date-desc | date-asc | amount-desc | amount-asc
     settleModal: false,
     settle: { txId: '', accountId: '', amount: '', date: today() },
+    lendModal: false,
+    lend: { who: '', amount: '', accountId: '', note: '', date: today() },
+    settleUpModal: false,
+    settleUp: { key: '', name: '', accountId: '', amount: '', date: today() },
     txLimit: 40,
     settingsOpen: false,
     goalModal: false,
@@ -152,6 +156,7 @@ document.addEventListener('alpine:init', () => {
         { id: 'overview', label: 'Overview', emoji: '🏠' },
         { id: 'spending', label: 'Spending', emoji: '💸' },
         { id: 'monthly', label: 'Monthly', emoji: '📅' },
+        { id: 'owed', label: 'Owed', emoji: '🤝' },
         { id: 'goals', label: 'Goals', emoji: '🎯' },
         { id: 'insights', label: 'Insights', emoji: '💡' },
       ];
@@ -580,6 +585,7 @@ document.addEventListener('alpine:init', () => {
         amount: String(t.amount),
         split: fin.isSplit(t),
         myShare: t.myShare != null ? String(t.myShare) : '',
+        who: t.who || '',
         catAuto: false, // you already chose this entry's category — don't re-guess it
         catVia: null,
         repeat: false, // editing an entry never spawns a reminder
@@ -799,6 +805,7 @@ document.addEventListener('alpine:init', () => {
         toAccountId: this.tx.kind === 'transfer' ? this.tx.toAccountId : null,
         amount,
         myShare,
+        who: this.whoFor(this.tx, myShare), // only a real split can name someone
         settlesTxId: prior?.settlesTxId ?? null, // keep repayment links through edits
         category: this.tx.kind === 'transfer' ? null : this.tx.category,
         date: this.tx.date || today(),
@@ -841,6 +848,7 @@ document.addEventListener('alpine:init', () => {
         category: tx.category,
         amount: tx.amount,
         myShare: tx.myShare, // a split rent splits the same way every month
+        who: tx.who ?? null,
         cadence,
         nextDate,
       });
@@ -899,6 +907,13 @@ document.addEventListener('alpine:init', () => {
         return false;
       }
       return share < amount - 0.005 ? share : null; // paying it all = not a split
+    },
+    // A name belongs to a split and nothing else: if the share turned out to be
+    // the whole amount (so nobody owes you), the name is dropped rather than
+    // left hanging on an entry the Owed page will never show.
+    whoFor(draft, myShare) {
+      if (draft.kind !== 'expense' || myShare == null) return null;
+      return String(draft.who || '').trim() || null;
     },
     // ÷N button: my share becomes an even slice of the bill
     quickSplit(draft, n) {
@@ -980,6 +995,180 @@ document.addEventListener('alpine:init', () => {
       this.settleModal = false;
       this.drawChart();
       this.flash('Repayment recorded 🤝');
+    },
+
+    // ================= owed to you (the 🤝 page) =================
+    get owedPeople() {
+      return fin.owedByPerson(this.data);
+    },
+    get owedItemCount() {
+      return this.owedPeople.reduce((n, g) => n + g.items.length, 0);
+    },
+    get owedNamedCount() {
+      return this.owedPeople.filter((g) => g.key).length;
+    },
+    get knownPeople() {
+      return fin.knownPeople(this.data);
+    },
+    // "3 people · 5 things" / "nobody named yet"
+    get owedSummary() {
+      const people = this.owedNamedCount;
+      const items = this.owedItemCount;
+      const thing = `${items} thing${items === 1 ? '' : 's'}`;
+      if (!people) return `across ${thing}`;
+      return `${people} ${people === 1 ? 'person' : 'people'} · ${thing}`;
+    },
+    personLabel(g) {
+      return g.key ? g.name : 'Not assigned yet';
+    },
+    // Put a name on an older split straight from the list — no need to reopen
+    // the whole entry just to say who owes you.
+    assignWho(tx, name) {
+      const clean = String(name || '').trim();
+      tx.who = clean || null;
+      this.persist();
+      if (clean) this.flash(`That one's on ${clean} now 🤝`);
+    },
+
+    // ---- Lending money outright (no shared bill behind it) ----
+    // Stored as an expense whose share of the cost is 0: the money really did
+    // leave the account, but none of it was your spending, so budgets ignore it
+    // and the whole amount sits outstanding until it comes back.
+    get lendCategory() {
+      return this.data.categories.some((c) => c.name === 'Other') ? 'Other' : this.defaultExpenseCategory;
+    },
+    openLend() {
+      if (!this.hasAccounts) return this.flash('Add an account first 🙂');
+      this.lend = { who: '', amount: '', accountId: '', note: '', date: today() };
+      this.lendModal = true;
+    },
+    get lendSteps() {
+      return ['who', 'amount', 'accountId'];
+    },
+    lendFilled(key) {
+      return this.stepFilled(this.lend, key);
+    },
+    lendStepOpen(key) {
+      return this.stepOpen(this.lend, this.lendSteps, key);
+    },
+    get lendDetailsOpen() {
+      return this.stepsDone(this.lend, this.lendSteps);
+    },
+    saveLend() {
+      const who = this.lend.who.trim();
+      if (!who) return this.flash('Who did it go to? 🙂');
+      const amount = Number(this.lend.amount);
+      if (!(amount > 0)) return this.flash('Enter an amount greater than 0');
+      if (!this.lend.accountId) return this.flash('Pick the account it came out of');
+      const acct = fin.accountById(this.data, this.lend.accountId);
+      if (acct && this.isLockedAcct(acct)) {
+        if (!confirm(`🔒 ${acct.name} is locked ${this.lockReason(acct)}. Take the money out anyway?`)) return;
+      }
+      const tx = {
+        id: store.newId(),
+        kind: 'expense',
+        accountId: this.lend.accountId,
+        toAccountId: null,
+        amount,
+        myShare: 0, // none of it was yours to spend
+        who,
+        settlesTxId: null,
+        category: this.lendCategory,
+        date: this.lend.date || today(),
+        note: this.lend.note.trim() || `Lent to ${who}`,
+        source: 'manual',
+        createdAt: new Date().toISOString(),
+      };
+      this.data.transactions.push(tx);
+      fin.applyTx(this.data, tx, 1);
+      this.persist();
+      this.lendModal = false;
+      this.drawChart();
+      this.flash(`${who} owes you ${this.fmt(amount, acct?.currency || this.baseCurrency)} 🤝`);
+    },
+
+    // ---- Settling up with a person, across everything they owe ----
+    openSettleUp(g) {
+      this.settleUp = { key: g.key, name: this.personLabel(g), accountId: '', amount: '', date: today() };
+      this.settleUpModal = true;
+    },
+    get settleUpGroup() {
+      return this.owedPeople.find((g) => g.key === this.settleUp.key) || null;
+    },
+    // Their whole outstanding, in the currency of the account receiving it.
+    settleUpOutstanding() {
+      const g = this.settleUpGroup;
+      if (!g) return 0;
+      const to = fin.accountById(this.data, this.settleUp.accountId)?.currency || this.baseCurrency;
+      return g.items.reduce((sum, it) => {
+        const v = it.currency === to ? it.owed : (fx.convert(it.owed, it.currency, to, this.data) ?? 0);
+        return sum + v;
+      }, 0);
+    },
+    get settleUpSteps() {
+      return ['accountId', 'amount'];
+    },
+    settleUpFilled(key) {
+      return this.stepFilled(this.settleUp, key);
+    },
+    settleUpStepOpen(key) {
+      return this.stepOpen(this.settleUp, this.settleUpSteps, key);
+    },
+    get settleUpDetailsOpen() {
+      return this.stepsDone(this.settleUp, this.settleUpSteps);
+    },
+    onSettleUpAccountPicked() {
+      this.settleUp.amount = this.settleUpOutstanding().toFixed(2);
+      this.focusField('settleUpAmount');
+    },
+    // A single repayment pays off the oldest thing first, then the next, so a
+    // part payment clears a real debt instead of shaving a bit off everything.
+    saveSettleUp() {
+      const g = this.settleUpGroup;
+      if (!g) return;
+      if (!this.settleUp.accountId) return this.flash('Pick the account that received it');
+      let amount = Number(this.settleUp.amount);
+      if (!(amount > 0)) return this.flash('Enter an amount greater than 0');
+      const to = fin.accountById(this.data, this.settleUp.accountId)?.currency || this.baseCurrency;
+      const outstanding = this.settleUpOutstanding();
+      if (amount > outstanding + 0.005) {
+        amount = Number(outstanding.toFixed(2));
+        this.flash(`That's more than they owe — using ${this.fmt(amount, to)}`);
+      }
+      const date = this.settleUp.date || today();
+      let left = amount;
+      let cleared = 0;
+      for (const it of g.items) {
+        if (left <= 0.005) break;
+        const owedHere = it.currency === to ? it.owed : (fx.convert(it.owed, it.currency, to, this.data) ?? 0);
+        const pay = Number(Math.min(left, owedHere).toFixed(2));
+        if (pay <= 0.005) continue;
+        this.data.transactions.push({
+          id: store.newId(),
+          kind: 'income',
+          accountId: this.settleUp.accountId,
+          toAccountId: null,
+          amount: pay,
+          myShare: null,
+          who: null,
+          settlesTxId: it.tx.id,
+          category: 'Reimbursement',
+          date,
+          note: `Repayment: ${it.tx.note || it.tx.category || 'split expense'}`,
+          source: 'manual',
+          createdAt: new Date().toISOString(),
+        });
+        fin.applyTx(this.data, this.data.transactions[this.data.transactions.length - 1], 1);
+        left -= pay;
+        if (pay >= owedHere - 0.005) cleared += 1;
+      }
+      this.persist();
+      this.settleUpModal = false;
+      this.drawChart();
+      const who = this.settleUp.name;
+      this.flash(cleared
+        ? `${this.fmt(amount, to)} from ${who} · ${cleared} settled 🤝`
+        : `${this.fmt(amount, to)} from ${who} 🤝`);
     },
 
     // ================= reconcile =================
@@ -1342,6 +1531,7 @@ document.addEventListener('alpine:init', () => {
         amount: String(item.amount),
         split: fin.isSplit(item),
         myShare: item.myShare != null ? String(item.myShare) : '',
+        who: item.who || '',
         catAuto: false, // you already chose this item's category
         catVia: null,
       };
@@ -1376,6 +1566,7 @@ document.addEventListener('alpine:init', () => {
         name,
         emoji: this.rec.emoji,
         myShare: recShare,
+        who: this.whoFor(this.rec, recShare),
         kind: this.rec.kind,
         accountId: this.rec.accountId,
         toAccountId: this.rec.kind === 'transfer' ? this.rec.toAccountId : null,
@@ -1404,6 +1595,7 @@ document.addEventListener('alpine:init', () => {
         toAccountId: item.kind === 'transfer' ? item.toAccountId : null,
         amount: Number(item.amount),
         myShare: item.myShare ?? null, // rent split repeats every month
+        who: item.who ?? null, // ...and the same housemate still owes their half
         category: item.kind === 'transfer' ? null : item.category,
         date: item.nextDate,
         note: item.name,

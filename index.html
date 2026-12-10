@@ -67,7 +67,9 @@
         <div class="hero-pills">
           <span class="pill pill-have">💵 You have <strong x-text="fmtBase(totals.have)"></strong></span>
           <span class="pill pill-owe" x-show="creditAccounts.length">💳 You owe <strong x-text="fmtBase(totals.owe)"></strong></span>
-          <span class="pill pill-owed" x-show="owedTotal > 0.005"
+          <span class="pill pill-owed pill-click" role="button" tabindex="0"
+            title="See who owes you" @click="setView('owed')" @keydown.enter="setView('owed')"
+            x-show="owedTotal > 0.005"
             title="Money you fronted for others — not counted in net worth until it arrives">
             🤝 Owed to you <strong x-text="fmtBase(owedTotal)"></strong></span>
           <span class="pill pill-locked" x-show="lockedTotal > 0.005"
@@ -535,6 +537,81 @@
       </template>
     </section>
 
+    <!-- ===== Owed to you ===== -->
+    <section x-show="view === 'owed'">
+      <div class="page-head">
+        <h2>Owed to you 🤝</h2>
+        <button class="btn btn-primary btn-sm" @click="openLend()">＋ Someone owes me</button>
+      </div>
+
+      <template x-if="!owedPeople.length">
+        <section class="card">
+          <div class="empty">
+            <h3>Nobody owes you a thing 🎉</h3>
+            <p class="muted">
+              Split a bill when you log it — tick 🤝 and say who owes you the rest — or use
+              <strong>＋ Someone owes me</strong> for money you simply lent out.
+            </p>
+          </div>
+        </section>
+      </template>
+
+      <template x-if="owedPeople.length">
+        <div>
+          <section class="card owed-hero">
+            <div class="owed-hero-label">Still outstanding</div>
+            <div class="owed-hero-total" x-text="fmtBase(owedTotal)"></div>
+            <div class="owed-hero-sub" x-text="owedSummary"></div>
+          </section>
+
+          <template x-for="g in owedPeople" :key="g.key || '(unassigned)'">
+            <section class="card person" :class="{ 'person-unnamed': !g.key }">
+              <div class="person-head">
+                <div class="person-name">
+                  <span x-text="g.key ? '🙂' : '❓'"></span>
+                  <span x-text="personLabel(g)"></span>
+                </div>
+                <div class="person-right">
+                  <span class="person-total" x-text="fmtBase(g.total)"></span>
+                  <button class="btn btn-primary btn-sm" @click="openSettleUp(g)">Settle up</button>
+                </div>
+              </div>
+
+              <p class="hint" x-show="!g.key">
+                These splits never said who owes you. Put a name on one and it joins that person's tab.
+              </p>
+
+              <template x-for="it in g.items" :key="it.tx.id">
+                <div class="owed-row">
+                  <div class="owed-main">
+                    <span class="tx-emoji" x-text="categoryEmoji(it.tx.category)"></span>
+                    <div class="owed-text">
+                      <div class="tx-who" x-text="it.tx.note || it.tx.category"></div>
+                      <div class="tx-sub">
+                        <span x-text="accountName(it.tx.accountId)"></span> ·
+                        <span x-text="it.tx.date"></span> ·
+                        <span x-text="`you paid ${fmt(it.tx.amount, it.currency)}`"></span>
+                      </div>
+                      <label class="assign-who" x-show="!g.key">
+                        <span>Who owes this?</span>
+                        <input type="text" list="people-list" placeholder="Name them…"
+                               @change="assignWho(it.tx, $event.target.value)"
+                               @keydown.enter="assignWho(it.tx, $event.target.value)" />
+                      </label>
+                    </div>
+                  </div>
+                  <div class="owed-right">
+                    <span class="owed-amt" x-text="fmt(it.owed, it.currency)"></span>
+                    <button class="minibtn" @click="openSettle(it.tx)">⭐ Mark received</button>
+                  </div>
+                </div>
+              </template>
+            </section>
+          </template>
+        </div>
+      </template>
+    </section>
+
     <section x-show="view === 'goals'">
       <div class="page-head">
         <h2>Savings goals 🎯</h2>
@@ -730,6 +807,11 @@
   </div>
 
   <!-- ===== Transaction modal (guided: each field unlocks the next) ===== -->
+  <!-- Names you've used before, offered to every "who owes you" box -->
+  <datalist id="people-list">
+    <template x-for="n in knownPeople" :key="n"><option :value="n"></option></template>
+  </datalist>
+
   <div class="overlay" x-show="txModal" @click.self="txModal = false" x-cloak>
     <div class="modal">
       <h3 x-text="tx.id ? 'Edit entry' : 'Log activity'"></h3>
@@ -825,6 +907,9 @@
                 </div>
               </div>
             </div>
+            <label class="field"><span>Who owes you the rest?</span>
+              <input type="text" x-model="tx.who" list="people-list" placeholder="e.g. Alice (optional)" />
+            </label>
             <p class="hint" x-show="splitOwedHint(tx)" x-text="splitOwedHint(tx)"></p>
             <p class="hint">Only your share counts toward budgets; the full amount still leaves the account.</p>
           </div>
@@ -1136,6 +1221,9 @@
                 </div>
               </div>
             </div>
+            <label class="field"><span>Who owes you the rest?</span>
+              <input type="text" x-model="rec.who" list="people-list" placeholder="e.g. Alice (optional)" />
+            </label>
             <p class="hint" x-show="splitOwedHint(rec)" x-text="splitOwedHint(rec)"></p>
             <p class="hint">Only your share counts toward budgets; the full amount still leaves the account.</p>
           </div>
@@ -1150,6 +1238,108 @@
   </div>
 
   <!-- ===== Settle (mark repayment received) modal — guided ===== -->
+  <!-- ===== Lend money (an IOU with no shared bill behind it) ===== -->
+  <div class="overlay" x-show="lendModal" @click.self="lendModal = false" x-cloak>
+    <div class="modal">
+      <h3>Someone owes me 🤝</h3>
+
+      <label class="field step" :class="{ done: lendFilled('who') }">
+        <span class="step-label">
+          <span>Who's it for?</span>
+          <b class="step-check" x-show="lendFilled('who')">✓</b>
+        </span>
+        <input type="text" x-model="lend.who" list="people-list" x-ref="lendWho" placeholder="e.g. Alice"
+               @keydown.enter.prevent="lendStepOpen('amount') ? focusField('lendAmount') : null" />
+      </label>
+
+      <label class="field step" x-show="lendStepOpen('amount')" :class="{ done: lendFilled('amount') }">
+        <span class="step-label">
+          <span>How much?</span>
+          <b class="step-check" x-show="lendFilled('amount')">✓</b>
+        </span>
+        <input type="number" step="any" x-model="lend.amount" x-ref="lendAmount" placeholder="0.00"
+               @keydown.enter.prevent="lendStepOpen('accountId') ? focusField('lendAccount') : null" />
+      </label>
+
+      <label class="field step" x-show="lendStepOpen('accountId')" :class="{ done: lendFilled('accountId') }">
+        <span class="step-label">
+          <span>Out of which account?</span>
+          <b class="step-check" x-show="lendFilled('accountId')">✓</b>
+        </span>
+        <select x-model="lend.accountId" x-ref="lendAccount">
+          <option value="" disabled>Where did the money come from?…</option>
+          <template x-for="a in data.accounts" :key="a.id">
+            <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
+          </template>
+        </select>
+      </label>
+
+      <div class="step-rest" x-show="lendDetailsOpen">
+        <label class="field"><span>What was it for?</span>
+          <input type="text" x-model="lend.note" placeholder="e.g. Concert ticket (optional)"
+                 @keydown.enter="saveLend()" />
+        </label>
+        <label class="field"><span>When?</span>
+          <input type="date" x-model="lend.date" />
+        </label>
+        <p class="hint">
+          The money leaves the account like any expense, but <strong>none of it counts as your
+          spending</strong> — the whole amount sits here until it comes back.
+        </p>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" @click="lendModal = false">Cancel</button>
+        <button class="btn btn-primary" @click="saveLend()" :disabled="!lendDetailsOpen">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Settle up with one person, across everything they owe ===== -->
+  <div class="overlay" x-show="settleUpModal" @click.self="settleUpModal = false" x-cloak>
+    <div class="modal" x-show="settleUpGroup">
+      <h3>Settle up 🤝</h3>
+      <p class="hint">
+        Money back from <strong x-text="settleUp.name"></strong> — they owe <strong x-text="fmt(settleUpOutstanding(), settleUp.accountId ? (data.accounts.find(a => a.id === settleUp.accountId)?.currency || baseCurrency) : baseCurrency)"></strong>
+        across <span x-text="`${settleUpGroup?.items.length || 0} thing${(settleUpGroup?.items.length || 0) === 1 ? '' : 's'}`"></span>
+        — part payments clear the oldest first.
+      </p>
+
+      <label class="field step" :class="{ done: settleUpFilled('accountId') }">
+        <span class="step-label">
+          <span>Landed in which account?</span>
+          <b class="step-check" x-show="settleUpFilled('accountId')">✓</b>
+        </span>
+        <select x-model="settleUp.accountId" @change="onSettleUpAccountPicked()">
+          <option value="" disabled>Where did it arrive?…</option>
+          <template x-for="a in data.accounts" :key="a.id">
+            <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
+          </template>
+        </select>
+      </label>
+
+      <label class="field step" x-show="settleUpStepOpen('amount')" :class="{ done: settleUpFilled('amount') }">
+        <span class="step-label">
+          <span>How much came back?</span>
+          <b class="step-check" x-show="settleUpFilled('amount')">✓</b>
+        </span>
+        <input type="number" step="any" x-model="settleUp.amount" x-ref="settleUpAmount"
+               placeholder="0.00" @keydown.enter="saveSettleUp()" />
+      </label>
+
+      <div class="step-rest" x-show="settleUpDetailsOpen">
+        <label class="field"><span>When?</span>
+          <input type="date" x-model="settleUp.date" />
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" @click="settleUpModal = false">Cancel</button>
+        <button class="btn btn-primary" @click="saveSettleUp()" :disabled="!settleUpDetailsOpen">Record it</button>
+      </div>
+    </div>
+  </div>
+
   <div class="overlay" x-show="settleModal" @click.self="settleModal = false" x-cloak>
     <div class="modal" x-show="settleTx">
       <h3>Mark received 🤝</h3>

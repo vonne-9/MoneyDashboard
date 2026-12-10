@@ -2,7 +2,7 @@
 // Everything the dashboard knows lives in one JSON blob under a single key.
 
 const STORAGE_KEY = 'money-dashboard-v1';
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 // Cute default spending categories (Phase 2). Users can add their own later.
 export const DEFAULT_CATEGORIES = [
@@ -48,7 +48,9 @@ function defaultData() {
     accounts: [],
     snapshots: [], // { date, totalInBase, perAccount: {id: balanceInBase} }
     // transactions: { id, accountId, toAccountId?, date, createdAt, amount,
-    //                 kind: expense|income|transfer, category?, note, source, externalId? }
+    //                 kind: expense|income|transfer, category?, note, source, externalId?,
+    //                 myShare? (split: what it cost YOU), settlesTxId? (repayment link),
+    //                 who? (v8: who owes you the rest of a split — null when unnamed) }
     transactions: [],
     budgets: {}, // { [categoryName]: monthlyLimitInBase }
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
@@ -89,6 +91,11 @@ function migrate(raw) {
   // v2 → v3: goals / recurring gain real shapes (arrays already default to []).
   merged.goals = Array.isArray(raw.goals) ? raw.goals : [];
   merged.recurring = Array.isArray(raw.recurring) ? raw.recurring : [];
+
+  // v7 → v8: split expenses can name who owes you. Purely additive — older
+  // splits simply have no `who` and show up as "Not assigned yet", where one
+  // tap on the Owed page gives them a name.
+
 
   merged.schemaVersion = SCHEMA_VERSION;
   return merged;

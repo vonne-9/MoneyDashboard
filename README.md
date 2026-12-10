@@ -31,6 +31,7 @@ A **side menu** (left on desktop, a ☰ drawer on mobile) switches between five 
   your accounts & cards (**tap any account to see all its transactions**; reorder tiles with the
   **◀ ▶** buttons that appear on hover, or **↩️ Reset order** to group them by type), and the
   net-worth trend chart.
+- **🤝 Owed** — everyone who owes you money, grouped by person (see below).
 - **💸 Spending** — log expenses/income/transfers, monthly budgets, upcoming recurring items, recent
   activity, and Excel export:
   - **📊 Export Excel** — downloads a real `.xlsx` workbook of your expenses, with an **All expenses**
@@ -106,7 +107,22 @@ Settings, Backup, and Restore live at the bottom of the menu.
   $100 and adds $40 to Food. The rest shows as **owed to you**, with a **⭐ Mark received** button that
   logs the money into whichever account it lands in (it never counts as income — it's your money
   returning). Works on **recurring items** too, so split rent repeats every month automatically.
-  The Overview shows a **🤝 Owed to you** pill; that money isn't counted in net worth until it arrives.
+  The Overview shows a **🤝 Owed to you** pill — tap it to jump straight to the Owed page. That money
+  isn't counted in net worth until it arrives.
+- **🤝 Owed — who owes you what** — name the person when you split a bill ("Who owes you the rest?",
+  with your past names suggested) and the Owed page keeps a **tab per person**: their total, every
+  outstanding thing behind it (oldest first), and what you originally paid.
+  - **Settle up** records one repayment against everything they owe, **clearing the oldest debt
+    first** — so a part payment actually closes something instead of shaving a little off each one.
+    Pick the account it landed in and the full outstanding is filled in for you; overpaying is
+    capped at what they owe. **⭐ Mark received** on a single row still works for one-off repayments.
+  - **＋ Someone owes me** logs money you simply **lent out**, with no shared bill behind it. It leaves
+    your account like an expense but **counts as $0 of your spending**, so budgets and the Monthly
+    page ignore it while the whole amount sits outstanding until it comes back.
+  - Splits logged before you had names show under **Not assigned yet**, where a name box on each row
+    moves it onto that person's tab — no need to reopen the entry.
+  - Everything here is **worked out from your entries**, never stored separately: edit, settle or
+    delete an expense and the totals follow along by themselves.
 - **Your own categories** — **🏷️ Categories** (on the Spending page) lets you add new categories
   (name + emoji), rename them (all logged history, recurring items, and budgets follow along), or
   delete them (logged items move to "Other"). Income and Adjustment are built-in and stay put.

@@ -400,6 +400,43 @@ input:focus, select:focus { outline: none; box-shadow: var(--shadow-sm); }
 }
 .pill-owed { background: #ffd166; }
 
+/* ---------- Owed to you ---------- */
+.pill-click { cursor: pointer; }
+.pill-click:hover { transform: translateY(-1px); }
+
+.owed-hero { text-align: center; }
+.owed-hero-label {
+  font-size: 12px; font-weight: 800; letter-spacing: 1px;
+  text-transform: uppercase; opacity: .6;
+}
+.owed-hero-total { font-family: var(--font-display); font-weight: 700; font-size: 38px; line-height: 1.1; }
+.owed-hero-sub { font-size: 13px; font-weight: 700; opacity: .65; margin-top: 2px; }
+
+.person-head {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px; margin-bottom: 4px;
+}
+.person-name {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-display); font-weight: 600; font-size: 19px;
+}
+.person-right { display: flex; align-items: center; gap: 10px; }
+.person-total { font-family: var(--font-display); font-weight: 700; font-size: 19px; color: #7a4b12; }
+.person-unnamed { border-style: dashed; }
+
+.owed-row {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px;
+  padding: 10px 0; border-top: 2px dashed rgba(17,17,17,.14);
+}
+.owed-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 200px; }
+.owed-text { min-width: 0; }
+.owed-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.owed-amt { font-family: var(--font-display); font-weight: 700; font-size: 16px; color: #7a4b12; }
+.assign-who { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.assign-who span { font-size: 12px; font-weight: 800; opacity: .6; white-space: nowrap; }
+.assign-who input { padding: 6px 10px; font-size: 13px; max-width: 170px; }
+
 /* ---------- Monthly review ---------- */
 .month-pick { display: flex; align-items: center; gap: 8px; }
 .month-select {
@@ -644,4 +681,6 @@ input:focus, select:focus { outline: none; box-shadow: var(--shadow-sm); }
   .month-chart { height: 200px; }
   .field-row { flex-direction: column; }
   .page-head h2 { font-size: 24px; }
+  .owed-hero-total { font-size: 32px; }
+  .person-right { width: 100%; justify-content: space-between; }
 }

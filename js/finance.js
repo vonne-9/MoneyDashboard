@@ -262,6 +262,56 @@ export function owedTotal(data) {
   return total;
 }
 
+// --- Who owes you what ---------------------------------------------------
+// A split expense can name the person who owes you (`who`). Everything here is
+// derived on the fly from transactions, so editing, settling or deleting an
+// entry fixes the totals by itself — no second ledger to drift out of step.
+
+// Group key: so "alice", "Alice" and " Alice " are one person. '' = unassigned.
+export function personKey(who) {
+  return String(who || '').trim().toLowerCase();
+}
+
+// Every person with money still outstanding, biggest debt first.
+// Each group: { key, name, total (base currency), items: [{ tx, owed, currency }] }
+export function owedByPerson(data) {
+  const groups = new Map();
+  for (const tx of data.transactions) {
+    const owed = owedOn(data, tx);
+    if (owed <= 0.005) continue;
+    const currency = accountById(data, tx.accountId)?.currency || data.settings.baseCurrency;
+    const key = personKey(tx.who);
+    if (!groups.has(key)) groups.set(key, { key, name: '', total: 0, items: [] });
+    const g = groups.get(key);
+    g.items.push({ tx, owed, currency });
+    g.total += toBase(owed, currency, data) ?? 0;
+  }
+  for (const g of groups.values()) {
+    // Oldest first: that's the order a repayment should pay things off in, and
+    // the order that reads like a tab you've been running.
+    g.items.sort((a, b) => a.tx.date.localeCompare(b.tx.date)
+      || String(a.tx.createdAt || '').localeCompare(String(b.tx.createdAt || '')));
+    // Spelling follows the most recent entry — renaming someone takes one edit.
+    g.name = g.items[g.items.length - 1].tx.who?.trim() || '';
+  }
+  // Biggest debt first, but "not assigned yet" is a bucket rather than a person:
+  // it belongs at the bottom however much is sitting in it.
+  return [...groups.values()].sort((a, b) => {
+    if (!a.key !== !b.key) return a.key ? -1 : 1;
+    return b.total - a.total || a.key.localeCompare(b.key);
+  });
+}
+
+// Names you've used before, most recently used first — for the "who" suggestions.
+export function knownPeople(data) {
+  const seen = new Map();
+  const rows = [...data.transactions, ...data.recurring]
+    .filter((r) => String(r.who || '').trim())
+    .sort((a, b) => String(a.date || a.nextDate || '').localeCompare(String(b.date || b.nextDate || '')));
+  for (const r of rows) seen.set(personKey(r.who), r.who.trim()); // later wins
+  return [...seen.values()].reverse();
+}
+
 export function spendByCategory(data, ym) {
   const totalsByCat = {};
   for (const tx of data.transactions) {
