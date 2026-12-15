@@ -154,8 +154,6 @@
                     :class="{ ok: reconcileState(acc) === 'ok', warn: reconcileState(acc) === 'check' }"
                     x-text="reconcileState(acc) === 'ok' ? '✓ reconciled' : (reconcileState(acc) === 'check' ? '⚠ check balance' : 'new')"></span>
                   <button class="minibtn" @click="openReconcile(acc)">Reconcile ▸</button>
-                  <button class="minibtn close-cd" x-show="acc.type === 'cd'"
-                          @click="openCloseCd(acc)" title="Cash it out and file it away">🏁 Close CD</button>
                 </div>
               </div>
             </template>
@@ -229,6 +227,8 @@
                     :class="{ ok: reconcileState(acc) === 'ok', warn: reconcileState(acc) === 'check' }"
                     x-text="reconcileState(acc) === 'ok' ? '✓ reconciled' : (reconcileState(acc) === 'check' ? '⚠ check balance' : 'new')"></span>
                   <button class="minibtn" @click="openReconcile(acc)">Reconcile ▸</button>
+                  <button class="minibtn close-cd" x-show="acc.type === 'cd'"
+                          @click="openCloseCd(acc)" title="Cash it out and file it away">🏁 Close CD</button>
                 </div>
               </div>
             </template>
