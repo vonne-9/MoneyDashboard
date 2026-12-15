@@ -40,7 +40,7 @@ function blankTx(kind = 'expense') {
   // entry should also become a recurring reminder.
   return {
     id: null, kind, accountId: '', toAccountId: '', amount: '', category: 'Food', date: today(),
-    note: '', split: false, myShare: '', who: '', catAuto: true, catVia: null,
+    note: '', split: false, myShare: '', people: [], catAuto: true, catVia: null,
     repeat: false, cadence: 'monthly',
   };
 }
@@ -51,7 +51,7 @@ function blankRecurring() {
   return {
     id: null, name: '', emoji: '🔁', kind: 'expense', accountId: '', toAccountId: '',
     category: 'Bills', amount: '', cadence: 'monthly', nextDate: today(),
-    split: false, myShare: '', who: '', catAuto: true, catVia: null,
+    split: false, myShare: '', people: [], catAuto: true, catVia: null,
   };
 }
 // Steps whose value must be a POSITIVE number to count as answered; every other
@@ -724,7 +724,7 @@ document.addEventListener('alpine:init', () => {
         amount: String(t.amount),
         split: fin.isSplit(t),
         myShare: t.myShare != null ? String(t.myShare) : '',
-        who: t.who || '',
+        people: fin.sharesOf(t).map((sh) => ({ who: sh.who, amount: String(sh.amount) })),
         catAuto: false, // you already chose this entry's category — don't re-guess it
         catVia: null,
         repeat: false, // editing an entry never spawns a reminder
@@ -944,7 +944,7 @@ document.addEventListener('alpine:init', () => {
         toAccountId: this.tx.kind === 'transfer' ? this.tx.toAccountId : null,
         amount,
         myShare,
-        who: this.whoFor(this.tx, myShare), // only a real split can name someone
+        shares: this.sharesFor(this.tx, amount, myShare), // only a real split names people
         settlesTxId: prior?.settlesTxId ?? null, // keep repayment links through edits
         category: this.tx.kind === 'transfer' ? null : this.tx.category,
         date: this.tx.date || today(),
@@ -987,7 +987,7 @@ document.addEventListener('alpine:init', () => {
         category: tx.category,
         amount: tx.amount,
         myShare: tx.myShare, // a split rent splits the same way every month
-        who: tx.who ?? null,
+        shares: tx.shares ?? null,
         cadence,
         nextDate,
       });
@@ -1047,12 +1047,56 @@ document.addEventListener('alpine:init', () => {
       }
       return share < amount - 0.005 ? share : null; // paying it all = not a split
     },
-    // A name belongs to a split and nothing else: if the share turned out to be
-    // the whole amount (so nobody owes you), the name is dropped rather than
-    // left hanging on an entry the Owed page will never show.
-    whoFor(draft, myShare) {
+    // Names belong to a split and nothing else: if your share turned out to be
+    // the whole amount (so nobody owes you), they're dropped rather than left
+    // hanging on an entry the Owed page will never show. Rows with no name or
+    // no money in them are dropped too, and two rows for the same person are
+    // added together — one tab per person, always.
+    sharesFor(draft, amount, myShare) {
       if (draft.kind !== 'expense' || myShare == null) return null;
-      return String(draft.who || '').trim() || null;
+      const merged = new Map();
+      for (const row of draft.people || []) {
+        const who = String(row.who || '').trim();
+        const val = Number(row.amount);
+        if (!who || !Number.isFinite(val) || val <= 0.005) continue;
+        const key = fin.personKey(who);
+        const prev = merged.get(key);
+        merged.set(key, { who, amount: Number(((prev?.amount || 0) + val).toFixed(2)) });
+      }
+      const out = [...merged.values()];
+      return out.length ? out : null;
+    },
+    // What the people you've named add up to, and what's left over.
+    peopleTotal(draft) {
+      return Number((draft.people || []).reduce((n, r) => n + (Number(r.amount) || 0), 0).toFixed(2));
+    },
+    // Negative means you've handed out more than the bill — worth saying so.
+    splitLeftover(draft) {
+      const amount = Number(draft.amount) || 0;
+      const mine = draft.split && draft.myShare !== '' ? Number(draft.myShare) || 0 : 0;
+      return Number((amount - mine - this.peopleTotal(draft)).toFixed(2));
+    },
+    addPerson(draft) {
+      if (!Array.isArray(draft.people)) draft.people = [];
+      // Offer the leftover as a starting amount — usually what you mean when
+      // there's one other person on the bill.
+      const left = this.splitLeftover(draft);
+      draft.people.push({ who: '', amount: left > 0.005 ? left.toFixed(2) : '' });
+    },
+    removePerson(draft, i) {
+      draft.people.splice(i, 1);
+    },
+    // Everyone pays the same: you plus however many people are on the list.
+    splitEvenly(draft) {
+      const amount = Number(draft.amount);
+      if (!(amount > 0)) return this.flash('Enter the full amount first');
+      const n = (draft.people || []).length + 1; // + you
+      const each = Number((amount / n).toFixed(2));
+      draft.split = true;
+      draft.myShare = each.toFixed(2);
+      // Rounding leftovers land on your own share, never on someone else's.
+      draft.people.forEach((r) => { r.amount = each.toFixed(2); });
+      draft.myShare = Number((amount - each * (n - 1)).toFixed(2)).toFixed(2);
     },
     // ÷N button: my share becomes an even slice of the bill
     quickSplit(draft, n) {
@@ -1069,6 +1113,15 @@ document.addEventListener('alpine:init', () => {
       const owed = amount - mine;
       if (owed <= 0.005) return '';
       const cur = fin.accountById(this.data, draft.accountId)?.currency || this.baseCurrency;
+      const left = this.splitLeftover(draft);
+      const named = this.peopleTotal(draft);
+      if (named > 0.005 && left < -0.005) {
+        return `⚠️ That's ${this.fmt(-left, cur)} more than the bill — trim someone's share.`;
+      }
+      if (named > 0.005 && left > 0.005) {
+        return `🤝 ${this.fmt(named, cur)} shared out · ${this.fmt(left, cur)} still unnamed`;
+      }
+      if (named > 0.005) return `🤝 Others owe you ${this.fmt(owed, cur)} — all accounted for ✓`;
       return `🤝 Others owe you ${this.fmt(owed, cur)}`;
     },
     // "🤝 $40.00 mine · $60.00 owed"  /  "· settled"
@@ -1077,23 +1130,41 @@ document.addEventListener('alpine:init', () => {
       const cur = fin.accountById(this.data, t.accountId)?.currency || this.baseCurrency;
       const owed = fin.owedOn(this.data, t);
       const tail = owed > 0.005 ? `${this.fmt(owed, cur)} owed` : 'settled ✓';
-      return `🤝 ${this.fmt(fin.realCost(t), cur)} mine · ${tail}`;
+      const names = fin.sharesOf(t).map((sh) => sh.who);
+      const with_ = names.length ? ` · ${this.listNames(names)}` : '';
+      return `🤝 ${this.fmt(fin.realCost(t), cur)} mine · ${tail}${with_}`;
     },
-    openSettle(tx) {
-      if (fin.owedOn(this.data, tx) <= 0.005) return;
+    // "Alice", "Alice & Bob", "Alice, Bob & Carol"
+    listNames(names) {
+      if (names.length <= 1) return names[0] || '';
+      return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+    },
+    // One expense can be shared several ways, so a repayment is about a person
+    // AND an expense — `who` is '' for the part nobody's name is on yet.
+    openSettle(tx, who = '') {
+      if (this.owedFor(tx, who) <= 0.005) return;
       // Which account it landed in is the first question, not an assumption —
       // repayments often arrive somewhere other than the account that paid.
-      this.settle = { txId: tx.id, accountId: '', amount: '', date: today() };
+      this.settle = { txId: tx.id, who, accountId: '', amount: '', date: today() };
       this.settleModal = true;
+    },
+    // What one person still owes on one expense ('' = the unnamed remainder).
+    owedFor(tx, who = '') {
+      const b = fin.owedBreakdown(this.data, tx);
+      if (!fin.personKey(who)) return b.unassigned;
+      return b.rows.find((r) => r.key === fin.personKey(who))?.owed || 0;
     },
     get settleTx() {
       return this.data.transactions.find((t) => t.id === this.settle.txId) || null;
+    },
+    get settleWhoLabel() {
+      return this.settle.who || 'whoever owes it';
     },
     // Outstanding, expressed in the currency of the account receiving the money.
     settleOutstanding() {
       const tx = this.settleTx;
       if (!tx) return 0;
-      const owed = fin.owedOn(this.data, tx);
+      const owed = this.owedFor(tx, this.settle.who);
       const from = fin.accountById(this.data, tx.accountId)?.currency || this.baseCurrency;
       const to = fin.accountById(this.data, this.settle.accountId)?.currency || this.baseCurrency;
       if (from === to) return owed;
@@ -1121,10 +1192,13 @@ document.addEventListener('alpine:init', () => {
         toAccountId: null,
         amount,
         myShare: null,
+        who: this.settle.who || null, // whose debt this pays off
         settlesTxId: tx.id, // links it back so the outstanding figure updates
         category: 'Reimbursement',
         date: this.settle.date || today(),
-        note: `Repayment: ${tx.note || tx.category || 'split expense'}`,
+        note: this.settle.who
+          ? `Repayment from ${this.settle.who}: ${tx.note || tx.category || 'split expense'}`
+          : `Repayment: ${tx.note || tx.category || 'split expense'}`,
         source: 'manual',
         createdAt: new Date().toISOString(),
       };
@@ -1157,16 +1231,34 @@ document.addEventListener('alpine:init', () => {
       if (!people) return `across ${thing}`;
       return `${people} ${people === 1 ? 'person' : 'people'} · ${thing}`;
     },
+    // "· also Bob & Carol" — context for one person's slice of a shared bill.
+    sharedWithLabel(it) {
+      const others = fin.sharesOf(it.tx)
+        .map((sh) => sh.who)
+        .filter((w) => fin.personKey(w) !== fin.personKey(it.who));
+      return others.length ? `· also ${this.listNames(others)}` : '';
+    },
     personLabel(g) {
       return g.key ? g.name : 'Not assigned yet';
     },
     // Put a name on an older split straight from the list — no need to reopen
     // the whole entry just to say who owes you.
+    // Put a name on the part of a split nobody's name is on yet. Only the
+    // unnamed remainder moves — anyone already on the bill is left alone.
     assignWho(tx, name) {
       const clean = String(name || '').trim();
-      tx.who = clean || null;
+      if (!clean) return;
+      const left = fin.unassignedShare(tx);
+      if (left <= 0.005) return;
+      const shares = fin.sharesOf(tx).map((sh) => ({ who: sh.who, amount: sh.amount }));
+      const key = fin.personKey(clean);
+      const existing = shares.find((sh) => fin.personKey(sh.who) === key);
+      if (existing) existing.amount = Number((existing.amount + left).toFixed(2));
+      else shares.push({ who: clean, amount: left });
+      tx.shares = shares;
+      delete tx.who; // superseded by the list
       this.persist();
-      if (clean) this.flash(`That one's on ${clean} now 🤝`);
+      this.flash(`That one's on ${clean} now 🤝`);
     },
 
     // ---- Lending money outright (no shared bill behind it) ----
@@ -1210,7 +1302,7 @@ document.addEventListener('alpine:init', () => {
         toAccountId: null,
         amount,
         myShare: 0, // none of it was yours to spend
-        who,
+        shares: [{ who, amount }],
         settlesTxId: null,
         category: this.lendCategory,
         date: this.lend.date || today(),
@@ -1289,11 +1381,13 @@ document.addEventListener('alpine:init', () => {
           toAccountId: null,
           amount: pay,
           myShare: null,
-          who: null,
+          who: it.who || null, // pays off this person's slice, not the whole bill
           settlesTxId: it.tx.id,
           category: 'Reimbursement',
           date,
-          note: `Repayment: ${it.tx.note || it.tx.category || 'split expense'}`,
+          note: it.who
+            ? `Repayment from ${it.who}: ${it.tx.note || it.tx.category || 'split expense'}`
+            : `Repayment: ${it.tx.note || it.tx.category || 'split expense'}`,
           source: 'manual',
           createdAt: new Date().toISOString(),
         });
@@ -1670,7 +1764,7 @@ document.addEventListener('alpine:init', () => {
         amount: String(item.amount),
         split: fin.isSplit(item),
         myShare: item.myShare != null ? String(item.myShare) : '',
-        who: item.who || '',
+        people: fin.sharesOf(item).map((sh) => ({ who: sh.who, amount: String(sh.amount) })),
         catAuto: false, // you already chose this item's category
         catVia: null,
       };
@@ -1705,7 +1799,7 @@ document.addEventListener('alpine:init', () => {
         name,
         emoji: this.rec.emoji,
         myShare: recShare,
-        who: this.whoFor(this.rec, recShare),
+        shares: this.sharesFor(this.rec, amount, recShare),
         kind: this.rec.kind,
         accountId: this.rec.accountId,
         toAccountId: this.rec.kind === 'transfer' ? this.rec.toAccountId : null,
@@ -1734,7 +1828,7 @@ document.addEventListener('alpine:init', () => {
         toAccountId: item.kind === 'transfer' ? item.toAccountId : null,
         amount: Number(item.amount),
         myShare: item.myShare ?? null, // rent split repeats every month
-        who: item.who ?? null, // ...and the same housemate still owes their half
+        shares: item.shares ?? null, // ...and the same housemates still owe their halves
         category: item.kind === 'transfer' ? null : item.category,
         date: item.nextDate,
         note: item.name,

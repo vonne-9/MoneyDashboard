@@ -388,6 +388,16 @@ input:focus, select:focus { outline: none; box-shadow: var(--shadow-sm); }
 .split-quick { display: flex; gap: 6px; }
 .split-quick .minibtn { flex: 1; }
 .split-box .hint { margin: 6px 0 0; }
+/* the people on a shared bill */
+.people-box { margin-top: 10px; }
+.people-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-family: var(--font-display); font-weight: 600; font-size: 14px;
+}
+.person-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.person-row .person-who { flex: 1 1 auto; min-width: 0; }
+.person-row .person-amt { flex: 0 0 96px; }
+.person-row input { padding: 7px 10px; font-size: 14px; }
 /* the "this repeats" box: same dashed card, tinted so it reads as its own idea */
 .repeat-box { background: #f7f4ff; border-color: rgba(110, 80, 200, .3); }
 .repeat-box .split-toggle input { accent-color: var(--lilac); }

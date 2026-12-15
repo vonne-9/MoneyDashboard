@@ -109,18 +109,24 @@ Settings, Backup, and Restore live at the bottom of the menu.
   returning). Works on **recurring items** too, so split rent repeats every month automatically.
   The Overview shows a **🤝 Owed to you** pill — tap it to jump straight to the Owed page. That money
   isn't counted in net worth until it arrives.
-- **🤝 Owed — who owes you what** — name the person when you split a bill ("Who owes you the rest?",
-  with your past names suggested) and the Owed page keeps a **tab per person**: their total, every
-  outstanding thing behind it (oldest first), and what you originally paid.
-  - **Settle up** records one repayment against everything they owe, **clearing the oldest debt
-    first** — so a part payment actually closes something instead of shaving a little off each one.
-    Pick the account it landed in and the full outstanding is filled in for you; overpaying is
-    capped at what they owe. **⭐ Mark received** on a single row still works for one-off repayments.
+- **🤝 Owed — who owes you what** — a split bill can be shared among **as many people as you like**:
+  add them under "Who else is in on this?" (past names suggested), give each one an amount, or tap
+  **Split evenly ÷N** to divide it between you and everyone listed. A live line keeps you honest —
+  what's shared out, what's still unnamed, and a warning if the shares add up to more than the bill.
+  The Owed page then keeps a **tab per person**: their total, every outstanding slice behind it
+  (oldest first), and what you originally paid. One $120 dinner split three ways shows on two tabs
+  at $40 each, and each row says who else was on it.
+  - **Settle up** records one repayment against everything that person owes, **clearing the oldest
+    debt first** — so a part payment actually closes something instead of shaving a little off each
+    one. Pick the account it landed in and their full outstanding is filled in for you; overpaying is
+    capped at what they owe. Repayments **remember who handed the money over**, so paying off your
+    slice of a shared bill never touches anyone else's. **⭐ Mark received** on a single row settles
+    just that person's slice.
   - **＋ Someone owes me** logs money you simply **lent out**, with no shared bill behind it. It leaves
     your account like an expense but **counts as $0 of your spending**, so budgets and the Monthly
     page ignore it while the whole amount sits outstanding until it comes back.
-  - Splits logged before you had names show under **Not assigned yet**, where a name box on each row
-    moves it onto that person's tab — no need to reopen the entry.
+  - Any part of a bill nobody's name is on shows under **Not assigned yet**, where a name box on the
+    row moves **just that part** onto someone's tab — anyone already on the bill is left alone.
   - Everything here is **worked out from your entries**, never stored separately: edit, settle or
     delete an expense and the totals follow along by themselves.
 - **Your own categories** — **🏷️ Categories** (on the Spending page) lets you add new categories

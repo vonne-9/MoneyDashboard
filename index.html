@@ -625,6 +625,7 @@
                         <span x-text="accountName(it.tx.accountId)"></span> ·
                         <span x-text="it.tx.date"></span> ·
                         <span x-text="`you paid ${fmt(it.tx.amount, it.currency)}`"></span>
+                        <span x-show="sharedWithLabel(it)" x-text="sharedWithLabel(it)"></span>
                       </div>
                       <label class="assign-who" x-show="!g.key">
                         <span>Who owes this?</span>
@@ -636,7 +637,7 @@
                   </div>
                   <div class="owed-right">
                     <span class="owed-amt" x-text="fmt(it.owed, it.currency)"></span>
-                    <button class="minibtn" @click="openSettle(it.tx)">⭐ Mark received</button>
+                    <button class="minibtn" @click="openSettle(it.tx, it.who)">⭐ Mark received</button>
                   </div>
                 </div>
               </template>
@@ -933,17 +934,31 @@
                 <input type="number" step="any" x-model="tx.myShare" placeholder="0.00" />
               </label>
               <div class="field">
-                <span>Split evenly</span>
+                <span>Everyone the same</span>
                 <div class="split-quick">
-                  <button type="button" class="minibtn" @click="quickSplit(tx, 2)">÷2</button>
-                  <button type="button" class="minibtn" @click="quickSplit(tx, 3)">÷3</button>
-                  <button type="button" class="minibtn" @click="quickSplit(tx, 4)">÷4</button>
+                  <button type="button" class="minibtn" @click="splitEvenly(tx)"
+                    x-text="`Split evenly ÷${(tx.people || []).length + 1}`"></button>
                 </div>
               </div>
             </div>
-            <label class="field"><span>Who owes you the rest?</span>
-              <input type="text" x-model="tx.who" list="people-list" placeholder="e.g. Alice (optional)" />
-            </label>
+
+            <div class="people-box">
+              <div class="people-head">
+                <span>Who else is in on this?</span>
+                <button type="button" class="minibtn" @click="addPerson(tx)">＋ Add person</button>
+              </div>
+              <template x-if="!(tx.people || []).length">
+                <p class="hint">Nobody named yet — the rest shows as unassigned on the Owed page.</p>
+              </template>
+              <template x-for="(row, i) in tx.people" :key="i">
+                <div class="person-row">
+                  <input type="text" class="person-who" x-model="row.who" list="people-list" placeholder="Name" />
+                  <input type="number" step="any" class="person-amt" x-model="row.amount" placeholder="0.00" />
+                  <button type="button" class="icon" @click="removePerson(tx, i)" title="Take them off">✕</button>
+                </div>
+              </template>
+            </div>
+
             <p class="hint" x-show="splitOwedHint(tx)" x-text="splitOwedHint(tx)"></p>
             <p class="hint">Only your share counts toward budgets; the full amount still leaves the account.</p>
           </div>
@@ -1247,17 +1262,31 @@
                 <input type="number" step="any" x-model="rec.myShare" placeholder="0.00" />
               </label>
               <div class="field">
-                <span>Split evenly</span>
+                <span>Everyone the same</span>
                 <div class="split-quick">
-                  <button type="button" class="minibtn" @click="quickSplit(rec, 2)">÷2</button>
-                  <button type="button" class="minibtn" @click="quickSplit(rec, 3)">÷3</button>
-                  <button type="button" class="minibtn" @click="quickSplit(rec, 4)">÷4</button>
+                  <button type="button" class="minibtn" @click="splitEvenly(rec)"
+                    x-text="`Split evenly ÷${(rec.people || []).length + 1}`"></button>
                 </div>
               </div>
             </div>
-            <label class="field"><span>Who owes you the rest?</span>
-              <input type="text" x-model="rec.who" list="people-list" placeholder="e.g. Alice (optional)" />
-            </label>
+
+            <div class="people-box">
+              <div class="people-head">
+                <span>Who else is in on this?</span>
+                <button type="button" class="minibtn" @click="addPerson(rec)">＋ Add person</button>
+              </div>
+              <template x-if="!(rec.people || []).length">
+                <p class="hint">Nobody named yet — the rest shows as unassigned on the Owed page.</p>
+              </template>
+              <template x-for="(row, i) in rec.people" :key="i">
+                <div class="person-row">
+                  <input type="text" class="person-who" x-model="row.who" list="people-list" placeholder="Name" />
+                  <input type="number" step="any" class="person-amt" x-model="row.amount" placeholder="0.00" />
+                  <button type="button" class="icon" @click="removePerson(rec, i)" title="Take them off">✕</button>
+                </div>
+              </template>
+            </div>
+
             <p class="hint" x-show="splitOwedHint(rec)" x-text="splitOwedHint(rec)"></p>
             <p class="hint">Only your share counts toward budgets; the full amount still leaves the account.</p>
           </div>
@@ -1436,7 +1465,7 @@
     <div class="modal" x-show="settleTx">
       <h3>Mark received 🤝</h3>
       <p class="hint">
-        Logs money coming back to you for
+        Logs money coming back to you from <strong x-text="settleWhoLabel"></strong> for
         <strong x-text="settleTx?.note || settleTx?.category || 'this expense'"></strong>.
         It won't count as income or change your budgets — it's your own money returning.
       </p>

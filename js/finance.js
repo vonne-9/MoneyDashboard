@@ -247,21 +247,88 @@ export function isSplit(item) {
   return item?.myShare != null && Number(item.myShare) < (Number(item.amount) || 0) - 0.005;
 }
 
-// Still owed to you on a split expense: what you fronted for others, minus the
-// repayments linked back to it. Derived (never stored) so it self-heals when
-// entries are edited or deleted. Repayments may land in a different-currency
-// account, so convert them into the expense's currency.
-export function owedOn(data, tx) {
-  if (!tx || tx.kind !== 'expense' || !isSplit(tx)) return 0;
+// --- Who owes you what ---------------------------------------------------
+// A split expense can be shared among several people: `shares` is a list of
+// { who, amount } saying what each of them owes you. Everything here is derived
+// on the fly from transactions, so editing, settling or deleting an entry fixes
+// the totals by itself — no second ledger to drift out of step.
+
+// Group key: so "alice", "Alice" and " Alice " are one person. '' = unassigned.
+export function personKey(who) {
+  return String(who || '').trim().toLowerCase();
+}
+
+// What each named person owes you on this expense, before any repayments.
+// Understands the older one-name-per-expense shape too, so nothing had to be
+// rewritten on disk when splitting among several people arrived.
+export function sharesOf(tx) {
+  const fronted = (Number(tx?.amount) || 0) - realCost(tx);
+  if (fronted <= 0.005) return [];
+  if (Array.isArray(tx?.shares) && tx.shares.length) {
+    return tx.shares
+      .map((sh) => ({ who: String(sh.who || '').trim(), amount: Number(sh.amount) || 0 }))
+      .filter((sh) => sh.amount > 0.005);
+  }
+  if (tx?.who) return [{ who: String(tx.who).trim(), amount: fronted }];
+  return [];
+}
+
+// The part of what you fronted that nobody's name is on yet.
+export function unassignedShare(tx) {
+  const fronted = (Number(tx?.amount) || 0) - realCost(tx);
+  if (fronted <= 0.005) return 0;
+  const named = sharesOf(tx).reduce((n, sh) => n + sh.amount, 0);
+  return Math.max(0, Number((fronted - named).toFixed(2)));
+}
+
+// Repayments logged against this expense, split into "X paid this" and
+// "someone paid this". Amounts come back in the expense's own currency.
+function repaymentsOn(data, tx) {
   const cur = accountById(data, tx.accountId)?.currency || data.settings.baseCurrency;
-  const fronted = (Number(tx.amount) || 0) - realCost(tx);
-  let repaid = 0;
+  const byPerson = new Map();
+  let loose = 0;
   for (const r of data.transactions) {
     if (r.settlesTxId !== tx.id) continue;
     const rCur = accountById(data, r.accountId)?.currency || data.settings.baseCurrency;
-    repaid += (rCur === cur ? Number(r.amount) || 0 : convert(Number(r.amount) || 0, rCur, cur, data)) || 0;
+    const paid = (rCur === cur ? Number(r.amount) || 0 : convert(Number(r.amount) || 0, rCur, cur, data)) || 0;
+    const key = personKey(r.who);
+    if (key) byPerson.set(key, (byPerson.get(key) || 0) + paid);
+    else loose += paid; // older repayments never said who handed the money over
   }
-  return Math.max(0, fronted - repaid);
+  return { byPerson, loose };
+}
+
+// Who still owes what on one expense:
+//   { rows: [{ who, key, owed }], unassigned, total }
+// A repayment that names its payer comes off that person. One that doesn't
+// (anything logged before payers were recorded) comes off the unnamed part
+// first, then off each person in turn — which is exactly right for the old
+// one-person splits those repayments belong to.
+export function owedBreakdown(data, tx) {
+  const empty = { rows: [], unassigned: 0, total: 0 };
+  if (!tx || tx.kind !== 'expense' || !isSplit(tx)) return empty;
+  const { byPerson, loose } = repaymentsOn(data, tx);
+  let spill = loose;
+  const take = (gross) => {
+    const used = Math.min(spill, gross);
+    spill -= used;
+    return Number((gross - used).toFixed(2));
+  };
+  const unassigned = take(unassignedShare(tx));
+  const rows = [];
+  for (const sh of sharesOf(tx)) {
+    const key = personKey(sh.who);
+    const afterOwn = Math.max(0, sh.amount - (byPerson.get(key) || 0));
+    const owed = take(Number(afterOwn.toFixed(2)));
+    if (owed > 0.005) rows.push({ who: sh.who, key, owed });
+  }
+  const total = Number((unassigned + rows.reduce((n, r) => n + r.owed, 0)).toFixed(2));
+  return { rows, unassigned, total };
+}
+
+// Still owed to you on a split expense, across everyone on it.
+export function owedOn(data, tx) {
+  return owedBreakdown(data, tx).total;
 }
 
 // Everything friends/roommates still owe you, in base currency.
@@ -276,29 +343,24 @@ export function owedTotal(data) {
   return total;
 }
 
-// --- Who owes you what ---------------------------------------------------
-// A split expense can name the person who owes you (`who`). Everything here is
-// derived on the fly from transactions, so editing, settling or deleting an
-// entry fixes the totals by itself — no second ledger to drift out of step.
-
-// Group key: so "alice", "Alice" and " Alice " are one person. '' = unassigned.
-export function personKey(who) {
-  return String(who || '').trim().toLowerCase();
-}
-
-// Every person with money still outstanding, biggest debt first.
-// Each group: { key, name, total (base currency), items: [{ tx, owed, currency }] }
+// Every person with money still outstanding, biggest debt first. One expense
+// shared three ways shows up on three people's tabs, each for their slice.
+// Each group: { key, name, total (base), items: [{ tx, who, owed, currency }] }
 export function owedByPerson(data) {
   const groups = new Map();
-  for (const tx of data.transactions) {
-    const owed = owedOn(data, tx);
-    if (owed <= 0.005) continue;
-    const currency = accountById(data, tx.accountId)?.currency || data.settings.baseCurrency;
-    const key = personKey(tx.who);
+  const add = (tx, who, key, owed, currency) => {
+    if (owed <= 0.005) return;
     if (!groups.has(key)) groups.set(key, { key, name: '', total: 0, items: [] });
     const g = groups.get(key);
-    g.items.push({ tx, owed, currency });
+    g.items.push({ tx, who, owed, currency });
     g.total += toBase(owed, currency, data) ?? 0;
+  };
+  for (const tx of data.transactions) {
+    const b = owedBreakdown(data, tx);
+    if (b.total <= 0.005) continue;
+    const currency = accountById(data, tx.accountId)?.currency || data.settings.baseCurrency;
+    add(tx, '', '', b.unassigned, currency);
+    for (const r of b.rows) add(tx, r.who, r.key, r.owed, currency);
   }
   for (const g of groups.values()) {
     // Oldest first: that's the order a repayment should pay things off in, and
@@ -306,7 +368,7 @@ export function owedByPerson(data) {
     g.items.sort((a, b) => a.tx.date.localeCompare(b.tx.date)
       || String(a.tx.createdAt || '').localeCompare(String(b.tx.createdAt || '')));
     // Spelling follows the most recent entry — renaming someone takes one edit.
-    g.name = g.items[g.items.length - 1].tx.who?.trim() || '';
+    g.name = g.items[g.items.length - 1].who || '';
   }
   // Biggest debt first, but "not assigned yet" is a bucket rather than a person:
   // it belongs at the bottom however much is sitting in it.
@@ -320,10 +382,11 @@ export function owedByPerson(data) {
 export function knownPeople(data) {
   const seen = new Map();
   const rows = [...data.transactions, ...data.recurring]
-    .filter((r) => String(r.who || '').trim())
     .sort((a, b) => String(a.date || a.nextDate || '').localeCompare(String(b.date || b.nextDate || '')));
-  for (const r of rows) seen.set(personKey(r.who), r.who.trim()); // later wins
-  return [...seen.values()].reverse();
+  for (const r of rows) {
+    for (const sh of sharesOf(r)) seen.set(personKey(sh.who), sh.who); // later wins
+  }
+  return [...seen.values()].filter(Boolean).reverse();
 }
 
 export function spendByCategory(data, ym) {
