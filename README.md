@@ -19,6 +19,10 @@ python3 -m http.server 8777
 
 > A local server is used (instead of just opening the file) so live exchange rates load correctly.
 
+**Checking nothing broke:** `node tests/suite.mjs` runs 167 checks over every page — accounts,
+balances, splits, CDs, recurring, goals, budgets, reconciling, storage and dates. It needs only
+Node, loads the real app code, and prints `167 passed, 0 failed`.
+
 **Or use the hosted copy:** https://vonne-9.github.io/MoneyDashboard/ works on any device (phone
 included). Note each browser keeps its **own** separate data — move data between devices with
 💾 Backup / 📥 Restore.

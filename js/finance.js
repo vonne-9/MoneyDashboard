@@ -140,9 +140,20 @@ export function toLocalYMD(d) {
 
 export function addCadence(dateStr, cadence) {
   const d = new Date(dateStr + 'T00:00:00');
-  if (cadence === 'weekly') d.setDate(d.getDate() + 7);
-  else if (cadence === 'yearly') d.setFullYear(d.getFullYear() + 1);
-  else d.setMonth(d.getMonth() + 1); // monthly (default)
+  if (cadence === 'weekly') {
+    d.setDate(d.getDate() + 7);
+  } else {
+    // Land on the same day of the target month/year, but CLAMP to its last day.
+    // Adding a month to the 31st the naive way overflows into the month after
+    // (Jan 31 → "Feb 31" → Mar 3), so a bill due at month's end would skip
+    // February entirely. Rent due the 31st is due the 28th in February.
+    const step = cadence === 'yearly' ? 12 : 1;
+    const day = d.getDate();
+    d.setDate(1); // park on a day every month has, so the shift can't overflow
+    d.setMonth(d.getMonth() + step);
+    const lastOfMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, lastOfMonth));
+  }
   return toLocalYMD(d);
 }
 
