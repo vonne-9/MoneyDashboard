@@ -15,6 +15,20 @@ export function accountById(data, id) {
   return data.accounts.find((a) => a.id === id) || null;
 }
 
+// --- Archived (closed) accounts ---------------------------------------------
+// `archived` holds the date an account was closed. The account itself is kept
+// for good: its logged history has to keep making sense, and accountById still
+// finds it so old entries can name it. It just stops being somewhere money can
+// go. Closing always empties the account first, so its balance is 0 either way.
+export function isArchived(account) {
+  return !!account?.archived;
+}
+
+// The accounts you still actually have.
+export function liveAccounts(data) {
+  return data.accounts.filter((a) => !isArchived(a));
+}
+
 // Move `amount` OUT of an account (expense, or the "from" leg of a transfer).
 // For assets you have less; for credit you owe more.
 function balanceOut(account, amount) {
@@ -63,7 +77,7 @@ export function txEffectOn(account, tx) {
 export function totals(data) {
   let have = 0;
   let owe = 0;
-  for (const a of data.accounts) {
+  for (const a of liveAccounts(data)) {
     const inBase = toBase(Number(a.balance) || 0, a.currency, data);
     if (inBase === null) continue; // unconvertible — surfaced separately as a warning
     if (isCredit(a)) owe += inBase;
@@ -178,7 +192,7 @@ export function isLocked(account, settings, todayStr) {
 
 // Total locked money, in base currency (still part of net worth — just not spendable).
 export function lockedTotal(data, todayStr) {
-  return data.accounts.reduce((sum, a) => {
+  return liveAccounts(data).reduce((sum, a) => {
     if (!isLocked(a, data.settings, todayStr)) return sum;
     const v = toBase(Number(a.balance) || 0, a.currency, data);
     return sum + (v ?? 0);
@@ -194,7 +208,7 @@ export function annualInterest(account) {
 
 // Everything you're earning per year across accounts, in base currency.
 export function totalAnnualInterest(data) {
-  return data.accounts.reduce((sum, a) => {
+  return liveAccounts(data).reduce((sum, a) => {
     const i = annualInterest(a);
     if (i == null) return sum;
     const v = toBase(i, a.currency, data);

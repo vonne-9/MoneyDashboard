@@ -126,6 +126,14 @@ Settings, Backup, and Restore live at the bottom of the menu.
 - **Your own categories** — **🏷️ Categories** (on the Spending page) lets you add new categories
   (name + emoji), rename them (all logged history, recurring items, and budgets follow along), or
   delete them (logged items move to "Other"). Income and Adjustment are built-in and stay put.
+- **Close a CD 🏁** — when a CD matures, **🏁 Close CD** on its tile cashes it out: pick where the
+  money goes, confirm **how much actually landed** (pre-filled with the CD's value), and it empties
+  into that account as a transfer. Anything **above** the recorded value is logged as **interest
+  income**; anything **below** it as an **early withdrawal penalty** — so the receiving account
+  matches real life either way. Closing before maturity asks first.
+  The CD then moves to **🗄️ Closed accounts**: out of your net worth, type strip, pickers and
+  insights, but **nothing is deleted** — every entry it was part of keeps its name, 📜 **History**
+  jumps to its activity, and ↩️ **Reopen** undoes the whole thing if you close one by mistake.
 - **Reconcile / verify** — each account keeps a running balance from what you log. Now and then hit
   **Reconcile ▸**, type in the *real* balance from your bank/card app, and it flags & logs any
   difference so you catch anything you forgot to record.

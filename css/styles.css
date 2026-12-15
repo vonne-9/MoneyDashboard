@@ -400,6 +400,23 @@ input:focus, select:focus { outline: none; box-shadow: var(--shadow-sm); }
 }
 .pill-owed { background: #ffd166; }
 
+/* ---------- Closed (archived) accounts ---------- */
+.close-cd { white-space: nowrap; }
+.archive-card { border-style: dashed; background: #fbfbfb; }
+.archive-row {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px;
+  padding: 10px 0; border-top: 2px dashed rgba(17,17,17,.14);
+}
+.archive-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 180px; }
+.archive-main > div { min-width: 0; }
+.archive-emoji {
+  font-size: 18px; background: #fff; border: 2px solid var(--ink);
+  border-radius: 8px; padding: 4px 6px; flex-shrink: 0; filter: grayscale(.5);
+}
+.archive-name { font-family: var(--font-display); font-weight: 600; font-size: 15px; opacity: .75; }
+.archive-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
+
 /* ---------- Owed to you ---------- */
 .pill-click { cursor: pointer; }
 .pill-click:hover { transform: translateY(-1px); }

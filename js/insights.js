@@ -117,6 +117,11 @@ export function buildInsights(data, todayStr, fmtBase) {
   const out = [];
   const push = (id, severity, emoji, title, message, blurb) => out.push({ id, severity, emoji, title, message, blurb });
   const ym = todayStr.slice(0, 7);
+  // Closed accounts stay in the data for their history, but nothing here should
+  // advise you about an account you no longer have — so every scan below works
+  // off the live list. Transactions are untouched: the spending they describe
+  // really happened.
+  data = { ...data, accounts: fin.liveAccounts(data) };
   const hasAccounts = data.accounts.length > 0;
   if (!hasAccounts) return out;
 

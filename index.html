@@ -87,9 +87,9 @@
 
       <div class="actions">
         <button class="btn btn-primary" @click="openAddAccount()">🏦 Add account</button>
-        <button class="btn" @click="openAddTx('transfer')" :disabled="data.accounts.length < 2">🔁 Transfer</button>
+        <button class="btn" @click="openAddTx('transfer')" :disabled="accounts.length < 2">🔁 Transfer</button>
         <button class="btn" @click="saveSnapshot()" :disabled="!hasAccounts">📸 Snapshot</button>
-        <button class="btn" @click="resetAccountOrder()" x-show="data.accounts.length > 1" title="Group tiles by account type">↩️ Reset order</button>
+        <button class="btn" @click="resetAccountOrder()" x-show="accounts.length > 1" title="Group tiles by account type">↩️ Reset order</button>
       </div>
 
       <!-- per-type totals -->
@@ -114,7 +114,7 @@
       </div>
 
       <section class="tiles" x-show="hasAccounts">
-        <template x-for="acc in data.accounts" :key="acc.id">
+        <template x-for="acc in accounts" :key="acc.id">
           <article class="tile tile-click" :class="isCredit(acc) ? 'tint-credit' : 'tint-' + acc.type"
                    role="button" tabindex="0" title="See this account's activity"
                    @click="if (!$event.target.closest('button,select,input,a')) showAccountTx(acc)"
@@ -122,8 +122,8 @@
             <div class="tile-top">
               <span class="tile-emoji" x-text="acc.emoji"></span>
               <div class="tile-menu">
-                <button class="icon" @click="moveAccount(acc, -1)" :disabled="data.accounts[0]?.id === acc.id" title="Move left">◀</button>
-                <button class="icon" @click="moveAccount(acc, 1)" :disabled="data.accounts.at(-1)?.id === acc.id" title="Move right">▶</button>
+                <button class="icon" @click="moveAccount(acc, -1)" :disabled="accounts[0]?.id === acc.id" title="Move left">◀</button>
+                <button class="icon" @click="moveAccount(acc, 1)" :disabled="accounts.at(-1)?.id === acc.id" title="Move right">▶</button>
                 <button class="icon" @click="openEditAccount(acc)" title="Edit">✏️</button>
                 <button class="icon" @click="deleteAccount(acc)" title="Delete">🗑️</button>
               </div>
@@ -154,6 +154,8 @@
                     :class="{ ok: reconcileState(acc) === 'ok', warn: reconcileState(acc) === 'check' }"
                     x-text="reconcileState(acc) === 'ok' ? '✓ reconciled' : (reconcileState(acc) === 'check' ? '⚠ check balance' : 'new')"></span>
                   <button class="minibtn" @click="openReconcile(acc)">Reconcile ▸</button>
+                  <button class="minibtn close-cd" x-show="acc.type === 'cd'"
+                          @click="openCloseCd(acc)" title="Cash it out and file it away">🏁 Close CD</button>
                 </div>
               </div>
             </template>
@@ -233,6 +235,35 @@
           </article>
         </template>
       </section>
+
+      <!-- Closed accounts: kept for their history, out of the way -->
+      <template x-if="archivedAccounts.length">
+        <section class="card archive-card">
+          <h3>Closed accounts 🗄️</h3>
+          <p class="hint">
+            Out of your totals, but every entry they were part of is still in your history.
+          </p>
+          <template x-for="acc in archivedAccounts" :key="acc.id">
+            <div class="archive-row">
+              <div class="archive-main">
+                <span class="archive-emoji" x-text="acc.emoji"></span>
+                <div>
+                  <div class="archive-name" x-text="acc.name"></div>
+                  <div class="tx-sub">
+                    <span x-text="typeLabel(acc)"></span> ·
+                    <span x-text="`closed ${acc.archived}`"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="archive-actions">
+                <button class="minibtn" @click="showAccountTx(acc)" title="See everything it was part of">📜 History</button>
+                <button class="minibtn" @click="reopenAccount(acc)" title="Put it back on your dashboard">↩️ Reopen</button>
+                <button class="icon" @click="deleteAccount(acc)" title="Delete it and its history for good">🗑️</button>
+              </div>
+            </div>
+          </template>
+        </section>
+      </template>
 
       <section class="card chart-card" x-show="hasAccounts">
         <h3>Net worth over time 📈</h3>
@@ -324,10 +355,13 @@
         <!-- filters: account / category / keyword -->
         <div class="tx-filters">
           <input class="tx-search" type="search" x-model="txFilter.q" placeholder="🔍 Search notes, amounts, dates…" />
+          <!-- Closed accounts belong here: reading their history is the whole
+               reason they're kept, and 📜 History on the archive shelf lands you
+               on this filter. -->
           <select x-model="txFilter.accountId">
             <option value="">All accounts</option>
             <template x-for="a in data.accounts" :key="a.id">
-              <option :value="a.id" x-text="`${a.emoji} ${a.name}`"></option>
+              <option :value="a.id" x-text="`${a.emoji} ${a.name}${isArchived(a) ? ' (closed)' : ''}`"></option>
             </template>
           </select>
           <select x-model="txFilter.category">
@@ -829,7 +863,7 @@
         </span>
         <select x-model="tx.accountId" @change="onTxAccountPicked()" x-ref="txAccount">
           <option value="" disabled x-text="tx.kind === 'income' ? 'Where did it land?…' : 'Which account paid?…'"></option>
-          <template x-for="a in data.accounts" :key="a.id">
+          <template x-for="a in accounts" :key="a.id">
             <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
           </template>
         </select>
@@ -844,7 +878,7 @@
         </span>
         <select x-model="tx.toAccountId" @change="focusField('txAmount')">
           <option value="" disabled>Which account receives it?…</option>
-          <template x-for="a in data.accounts.filter(x => x.id !== tx.accountId)" :key="a.id">
+          <template x-for="a in accounts.filter(x => x.id !== tx.accountId)" :key="a.id">
             <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
           </template>
         </select>
@@ -935,7 +969,7 @@
           </div>
         </template>
 
-        <p class="hint" x-show="tx.kind === 'expense' && isCredit(data.accounts.find(a => a.id === tx.accountId) || {})">
+        <p class="hint" x-show="tx.kind === 'expense' && isCredit(accounts.find(a => a.id === tx.accountId) || {})">
           💳 This is on a credit card — it raises what you owe and won't touch your bank until you pay the bill.
         </p>
       </div>
@@ -1148,7 +1182,7 @@
         </span>
         <select x-model="rec.accountId" x-ref="recAccount" @change="onRecAccountPicked()">
           <option value="" disabled>Choose an account…</option>
-          <template x-for="a in data.accounts" :key="a.id">
+          <template x-for="a in accounts" :key="a.id">
             <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
           </template>
         </select>
@@ -1162,7 +1196,7 @@
         </span>
         <select x-model="rec.toAccountId" @change="focusField('recAmount')">
           <option value="" disabled>Which account receives it?…</option>
-          <template x-for="a in data.accounts.filter(x => x.id !== rec.accountId)" :key="a.id">
+          <template x-for="a in accounts.filter(x => x.id !== rec.accountId)" :key="a.id">
             <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
           </template>
         </select>
@@ -1238,6 +1272,64 @@
   </div>
 
   <!-- ===== Settle (mark repayment received) modal — guided ===== -->
+  <!-- ===== Close a CD: cash it out, then file it away ===== -->
+  <div class="overlay" x-show="closeCdModal" @click.self="closeCdModal = false" x-cloak>
+    <div class="modal" x-show="closingCd">
+      <h3>Close this CD 🏁</h3>
+      <p class="hint">
+        <strong x-text="closingCd?.name"></strong> —
+        <strong x-text="fmt(closeCdBalance, closingCd?.currency || baseCurrency)"></strong> recorded.
+      </p>
+      <p class="hint" :class="closeCdStatus.matured ? 'ok-text' : 'bad-text'" x-text="closeCdStatus.text"></p>
+
+      <label class="field step" :class="{ done: closeCdFilled('toAccountId') }">
+        <span class="step-label">
+          <span>Where does the money go?</span>
+          <b class="step-check" x-show="closeCdFilled('toAccountId')">✓</b>
+        </span>
+        <select x-model="closeCd.toAccountId" @change="onCloseCdTargetPicked()">
+          <option value="" disabled>Which account receives it?…</option>
+          <template x-for="a in closeCdTargets()" :key="a.id">
+            <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
+          </template>
+        </select>
+      </label>
+
+      <label class="field step" x-show="closeCdStepOpen('amount')" :class="{ done: closeCdFilled('amount') }">
+        <span class="step-label">
+          <span>How much actually landed?</span>
+          <b class="step-check" x-show="closeCdFilled('amount')">✓</b>
+        </span>
+        <input type="number" step="any" x-model="closeCd.amount" x-ref="closeCdAmount" placeholder="0.00"
+               @keydown.enter.prevent="closeCdDetailsOpen ? closeCdNow() : null" />
+        <small class="hint">Pre-filled with what the CD was worth — change it if the bank paid more or less.</small>
+      </label>
+
+      <div class="step-rest" x-show="closeCdDetailsOpen">
+        <label class="field"><span>When?</span>
+          <input type="date" x-model="closeCd.date" />
+        </label>
+        <p class="hint" x-show="closeCdDiff > 0.005">
+          ✨ The extra <strong x-text="fmt(Math.abs(closeCdDiff), closingCd?.currency || baseCurrency)"></strong>
+          is logged as <strong>interest income</strong>.
+        </p>
+        <p class="hint bad-text" x-show="closeCdDiff < -0.005">
+          ✂️ The <strong x-text="fmt(Math.abs(closeCdDiff), closingCd?.currency || baseCurrency)"></strong> short
+          is logged as an <strong>early withdrawal penalty</strong>.
+        </p>
+        <p class="hint">
+          The CD empties into that account and moves to <strong>Closed accounts</strong> — nothing is
+          deleted, and you can reopen it if you close it by mistake.
+        </p>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" @click="closeCdModal = false">Cancel</button>
+        <button class="btn btn-primary" @click="closeCdNow()" :disabled="!closeCdDetailsOpen">Close it</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===== Lend money (an IOU with no shared bill behind it) ===== -->
   <div class="overlay" x-show="lendModal" @click.self="lendModal = false" x-cloak>
     <div class="modal">
@@ -1268,7 +1360,7 @@
         </span>
         <select x-model="lend.accountId" x-ref="lendAccount">
           <option value="" disabled>Where did the money come from?…</option>
-          <template x-for="a in data.accounts" :key="a.id">
+          <template x-for="a in accounts" :key="a.id">
             <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
           </template>
         </select>
@@ -1300,7 +1392,7 @@
     <div class="modal" x-show="settleUpGroup">
       <h3>Settle up 🤝</h3>
       <p class="hint">
-        Money back from <strong x-text="settleUp.name"></strong> — they owe <strong x-text="fmt(settleUpOutstanding(), settleUp.accountId ? (data.accounts.find(a => a.id === settleUp.accountId)?.currency || baseCurrency) : baseCurrency)"></strong>
+        Money back from <strong x-text="settleUp.name"></strong> — they owe <strong x-text="fmt(settleUpOutstanding(), settleUp.accountId ? (accounts.find(a => a.id === settleUp.accountId)?.currency || baseCurrency) : baseCurrency)"></strong>
         across <span x-text="`${settleUpGroup?.items.length || 0} thing${(settleUpGroup?.items.length || 0) === 1 ? '' : 's'}`"></span>
         — part payments clear the oldest first.
       </p>
@@ -1312,7 +1404,7 @@
         </span>
         <select x-model="settleUp.accountId" @change="onSettleUpAccountPicked()">
           <option value="" disabled>Where did it arrive?…</option>
-          <template x-for="a in data.accounts" :key="a.id">
+          <template x-for="a in accounts" :key="a.id">
             <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
           </template>
         </select>
@@ -1348,7 +1440,7 @@
         <strong x-text="settleTx?.note || settleTx?.category || 'this expense'"></strong>.
         It won't count as income or change your budgets — it's your own money returning.
       </p>
-      <p class="hint">Outstanding: <strong x-text="fmt(settleOutstanding(), settle.accountId ? (data.accounts.find(a => a.id === settle.accountId)?.currency || baseCurrency) : baseCurrency)"></strong> — pay it back in parts if you like.</p>
+      <p class="hint">Outstanding: <strong x-text="fmt(settleOutstanding(), settle.accountId ? (accounts.find(a => a.id === settle.accountId)?.currency || baseCurrency) : baseCurrency)"></strong> — pay it back in parts if you like.</p>
 
       <label class="field step" :class="{ done: settleFilled('accountId') }">
         <span class="step-label">
@@ -1357,7 +1449,7 @@
         </span>
         <select x-model="settle.accountId" @change="onSettleAccountPicked()">
           <option value="" disabled>Where did the money arrive?…</option>
-          <template x-for="a in data.accounts" :key="a.id">
+          <template x-for="a in accounts" :key="a.id">
             <option :value="a.id" x-text="`${a.emoji} ${a.name} (${a.currency})`"></option>
           </template>
         </select>

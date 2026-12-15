@@ -115,6 +115,8 @@ document.addEventListener('alpine:init', () => {
     settle: { txId: '', accountId: '', amount: '', date: today() },
     lendModal: false,
     lend: { who: '', amount: '', accountId: '', note: '', date: today() },
+    closeCdModal: false,
+    closeCd: { accountId: '', toAccountId: '', amount: '', date: today() },
     settleUpModal: false,
     settleUp: { key: '', name: '', accountId: '', amount: '', date: today() },
     txLimit: 40,
@@ -180,14 +182,27 @@ document.addEventListener('alpine:init', () => {
     get unconvertible() {
       return fx.unconvertible(this.data);
     },
+    // The accounts you still have. Closed ones stay in data.accounts so their
+    // history keeps its names, but they're never shown as somewhere money can
+    // go — so everything the UI offers comes through here.
+    get accounts() {
+      return fin.liveAccounts(this.data);
+    },
+    get archivedAccounts() {
+      return this.data.accounts.filter((a) => fin.isArchived(a))
+        .sort((a, b) => String(b.archived).localeCompare(String(a.archived)));
+    },
+    isArchived(a) {
+      return fin.isArchived(a);
+    },
     get hasAccounts() {
-      return this.data.accounts.length > 0;
+      return this.accounts.length > 0;
     },
     get assetAccounts() {
-      return this.data.accounts.filter((a) => !fin.isCredit(a));
+      return this.accounts.filter((a) => !fin.isCredit(a));
     },
     get creditAccounts() {
-      return this.data.accounts.filter((a) => fin.isCredit(a));
+      return this.accounts.filter((a) => fin.isCredit(a));
     },
 
     // ================= formatting =================
@@ -220,8 +235,12 @@ document.addEventListener('alpine:init', () => {
     moveAccount(account, dir) {
       const arr = this.data.accounts;
       const i = arr.findIndex((a) => a.id === account.id);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= arr.length) return;
+      if (i < 0) return;
+      // Swap with the next tile you can actually SEE: closed accounts still sit
+      // in the array, and stepping onto one would look like nothing happened.
+      let j = i + dir;
+      while (j >= 0 && j < arr.length && fin.isArchived(arr[j])) j += dir;
+      if (j < 0 || j >= arr.length) return;
       [arr[i], arr[j]] = [arr[j], arr[i]];
       this.persist();
     },
@@ -237,7 +256,7 @@ document.addEventListener('alpine:init', () => {
     get typeSummary() {
       const groups = [];
       for (const t of TYPES) {
-        const accs = this.data.accounts.filter((a) => a.type === t.value);
+        const accs = this.accounts.filter((a) => a.type === t.value);
         if (!accs.length) continue;
         let total = 0;
         for (const a of accs) {
@@ -377,6 +396,126 @@ document.addEventListener('alpine:init', () => {
       this.data.transactions = this.data.transactions.filter((t) => t.accountId !== account.id && t.toAccountId !== account.id);
       this.data.accounts = this.data.accounts.filter((a) => a.id !== account.id);
       this.persist();
+    },
+
+    // ---- Closing a CD: cash it out, then file it away ----
+    // A matured CD is money you now hold somewhere else, so closing it is a
+    // transfer plus a tidy-up. The account is archived rather than deleted —
+    // every entry it was ever part of has to keep making sense.
+    openCloseCd(account) {
+      if (!this.closeCdTargets(account).length) {
+        return this.flash('Add another account for the money to go into first 🙂');
+      }
+      this.closeCd = {
+        accountId: account.id,
+        toAccountId: '',
+        // What it's worth today. If the bank paid more (interest) or less (an
+        // early-withdrawal penalty), you can say so on the next line.
+        amount: String(Number(account.balance) || 0),
+        date: today(),
+      };
+      this.closeCdModal = true;
+    },
+    get closingCd() {
+      return fin.accountById(this.data, this.closeCd.accountId) || null;
+    },
+    // Anywhere live that isn't the CD itself, and isn't another locked account.
+    closeCdTargets(account) {
+      const cd = account || this.closingCd;
+      return this.accounts.filter((a) => a.id !== cd?.id && !fin.isCredit(a) && !this.isLockedAcct(a));
+    },
+    get closeCdBalance() {
+      return Number(this.closingCd?.balance) || 0;
+    },
+    // The gap between the CD's recorded value and what actually landed.
+    get closeCdDiff() {
+      const got = Number(this.closeCd.amount);
+      if (!Number.isFinite(got)) return 0;
+      return Number((got - this.closeCdBalance).toFixed(2));
+    },
+    get closeCdSteps() {
+      return ['toAccountId', 'amount'];
+    },
+    closeCdFilled(key) {
+      // Unlike most amounts, 0 is a real answer here: a CD can be worth nothing
+      // by the time you close it, and you still want it off your dashboard.
+      const v = this.closeCd[key];
+      return v !== '' && v != null && (key !== 'amount' || Number.isFinite(Number(v)));
+    },
+    closeCdStepOpen(key) {
+      const i = this.closeCdSteps.indexOf(key);
+      return i <= 0 || this.closeCdSteps.slice(0, i).every((k) => this.closeCdFilled(k));
+    },
+    get closeCdDetailsOpen() {
+      return this.closeCdSteps.every((k) => this.closeCdFilled(k));
+    },
+    onCloseCdTargetPicked() {
+      this.focusField('closeCdAmount');
+    },
+    // "matured on 2026-12-01" / "still locked until 2027-03-01"
+    get closeCdStatus() {
+      const cd = this.closingCd;
+      const info = cd ? this.cdInfo(cd) : null;
+      if (!info) return { matured: true, text: 'No maturity date set — close it whenever you like.' };
+      if (info.matured) return { matured: true, text: `Matured on ${cd.maturityDate} ✅` };
+      return { matured: false, text: `Not due until ${cd.maturityDate} (${this.untilLabel(info.days)}) — closing early usually costs a penalty.` };
+    },
+    closeCdNow() {
+      const cd = this.closingCd;
+      if (!cd) return;
+      const to = fin.accountById(this.data, this.closeCd.toAccountId);
+      if (!to) return this.flash('Pick where the money should go');
+      const got = Number(this.closeCd.amount);
+      if (!Number.isFinite(got) || got < 0) return this.flash('Enter what you got back (0 or more)');
+      const info = this.cdInfo(cd);
+      if (info && !info.matured) {
+        if (!confirm(`🔒 ${cd.name} doesn't mature until ${cd.maturityDate}. Closing it early usually costs a penalty — go ahead?`)) return;
+      }
+      const date = this.closeCd.date || today();
+      const stamp = () => new Date().toISOString();
+      const balance = this.closeCdBalance;
+      const diff = Number((got - balance).toFixed(2));
+
+      // 1. Empty the CD into the chosen account. Whatever it held moves across,
+      //    which leaves the CD at exactly zero.
+      if (balance > 0.005) {
+        const move = {
+          id: store.newId(), kind: 'transfer', accountId: cd.id, toAccountId: to.id,
+          amount: balance, myShare: null, who: null, settlesTxId: null, category: null,
+          date, note: `Closed ${cd.name}`, source: 'manual', createdAt: stamp(),
+        };
+        this.data.transactions.push(move);
+        fin.applyTx(this.data, move, 1);
+      }
+      // 2. Anything above the recorded value is interest the bank paid; anything
+      //    below it is what closing cost you. Either way it lands on the
+      //    receiving account, so the money there matches real life.
+      if (Math.abs(diff) > 0.005) {
+        const extra = {
+          id: store.newId(),
+          kind: diff > 0 ? 'income' : 'expense',
+          accountId: to.id, toAccountId: null,
+          amount: Math.abs(diff), myShare: null, who: null, settlesTxId: null,
+          category: diff > 0 ? 'Income' : this.lendCategory,
+          date,
+          note: diff > 0 ? `Interest from ${cd.name}` : `Early withdrawal penalty — ${cd.name}`,
+          source: 'manual', createdAt: stamp(),
+        };
+        this.data.transactions.push(extra);
+        fin.applyTx(this.data, extra, 1);
+      }
+      // 3. File the CD away. It keeps its name for the history above.
+      cd.balance = 0;
+      cd.archived = date;
+      this.persist();
+      this.closeCdModal = false;
+      this.drawChart();
+      this.flash(`${cd.name} closed · ${this.fmt(got, to.currency)} into ${to.name} 🏁`);
+    },
+    reopenAccount(account) {
+      delete account.archived;
+      this.persist();
+      this.flash(`${account.name} is back 👋`);
     },
 
     // ================= transactions =================
@@ -1672,7 +1811,7 @@ document.addEventListener('alpine:init', () => {
     saveSnapshot() {
       const date = today();
       const perAccount = {};
-      this.data.accounts.forEach((a) => (perAccount[a.id] = this.baseOf(a) || 0));
+      this.accounts.forEach((a) => (perAccount[a.id] = this.baseOf(a) || 0));
       const entry = { date, totalInBase: this.totals.net, perAccount };
       const existing = this.data.snapshots.findIndex((s) => s.date === date);
       if (existing >= 0) this.data.snapshots[existing] = entry;
