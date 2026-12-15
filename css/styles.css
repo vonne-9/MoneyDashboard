@@ -544,7 +544,17 @@ input:focus, select:focus { outline: none; box-shadow: var(--shadow-sm); }
 .minibtn:disabled { opacity: .4; cursor: not-allowed; }
 
 /* reconcile row on asset tiles */
-.reconcile-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; }
+/* Badge + Reconcile + Close CD don't fit a narrow tile on one line, and none of
+   them can shrink below their own words — so let the row wrap instead of
+   pushing the last button out through the side of the tile. */
+.reconcile-row {
+  display: flex; align-items: center; justify-content: flex-end;
+  flex-wrap: wrap; gap: 6px; margin-top: 10px;
+}
+/* The badge holds the left edge; the buttons gather on the right, so a button
+   that wraps lands under the one above it instead of off on its own. */
+.reconcile-row .rec-badge { margin-right: auto; }
+.reconcile-row .minibtn { flex: 0 0 auto; }
 .rec-badge {
   font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px;
   border: 2px solid var(--ink); border-radius: 999px; padding: 2px 8px; background: #fff;
